@@ -31,7 +31,7 @@ option(APP_SHELL_DEV_BUILD_FUZZ
 
 # The engine checkout: the sibling src_VkCanvasLbLaw (override with -DVK_CANVAS_DIR=...).
 set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src_VkCanvasLbLaw CACHE PATH
-    "src_VkCanvasLbLaw source root (the directory containing core/)")
+    "src_VkCanvasLbLaw source root (the repository root)")
 get_filename_component(VK_CANVAS_DIR "${VK_CANVAS_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
 # app_shell no longer consumes a generated min-text-size header; its test
 # supplies the legibility floor as a value. ui_min_text_size.gen.h.in stays in

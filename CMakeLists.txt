@@ -25,7 +25,7 @@ include(CTest)
 
 # ── Sibling repositories ─────────────────────────────────────────────────────
 set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../src_VkCanvasLbLaw CACHE PATH
-    "Path of the engine repository (src_VkCanvasLbLaw: the directory containing core/)")
+    "Path of the engine repository (src_VkCanvasLbLaw: the repository root, holding CMakeLists.txt, gpu/, ui/, app_shell/)")
 set(VCE_DOC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../doc_VkCanvasLbLaw CACHE PATH
     "Path of the documentation repository (doc_VkCanvasLbLaw): test catalogue and Lean proofs")
 set(VKC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../src_VkCompute CACHE PATH
@@ -34,7 +34,7 @@ set(FONT_ENGINE_TEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../test_VulkanFontEngine CA
     "test_VulkanFontEngine checkout (the Latin Modern test face used by the text probes)")
 get_filename_component(VK_CANVAS_DIR "${VK_CANVAS_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
 get_filename_component(VCE_DOC_DIR "${VCE_DOC_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
-if(NOT EXISTS "${VK_CANVAS_DIR}/core/CMakeLists.txt")
+if(NOT EXISTS "${VK_CANVAS_DIR}/CMakeLists.txt" OR NOT EXISTS "${VK_CANVAS_DIR}/gpu/renderer.hh")
     message(FATAL_ERROR
         "test_VkCanvasLbLaw: the engine (src_VkCanvasLbLaw) was not found at '${VK_CANVAS_DIR}'.\n"
         "Place src_VkCanvasLbLaw next to test_VkCanvasLbLaw, or pass -DVK_CANVAS_DIR=/path/to/src_VkCanvasLbLaw.")
@@ -132,22 +132,22 @@ if(VCE_DEV_BUILD_SHADERS)
     endif()
 endif()
 
-add_subdirectory(${VK_CANVAS_DIR}/core core)
+add_subdirectory(${VK_CANVAS_DIR} vk_canvas)
 
 # ── Pure-logic tests of core/ (were core/CMakeLists.txt) ─────────────────────
 #
 # They compile their module source directly, so they never need a Vulkan device, a shader or a window.
-set(VCE_CORE_COLOR_DIR ${VK_CANVAS_DIR}/core/color)
-set(VCE_CORE_GEOM_DIR  ${VK_CANVAS_DIR}/core/geom)
-set(VCE_CORE_PAINT_DIR ${VK_CANVAS_DIR}/core/paint)
-set(VCE_CORE_BASE_DIR  ${VK_CANVAS_DIR}/core/base)
-set(VCE_CORE_INPUT_DIR ${VK_CANVAS_DIR}/core/input)
-set(VCE_CORE_LAYOUT_DIR ${VK_CANVAS_DIR}/core/layout)
-set(VCE_CORE_DRAW_DIR  ${VK_CANVAS_DIR}/core/draw)
-set(VCE_CORE_TEXT_DIR  ${VK_CANVAS_DIR}/core/text)
-set(VCE_CORE_GPU_DIR   ${VK_CANVAS_DIR}/core/gpu)
+set(VCE_CORE_COLOR_DIR ${VK_CANVAS_DIR}/color)
+set(VCE_CORE_GEOM_DIR  ${VK_CANVAS_DIR}/geom)
+set(VCE_CORE_PAINT_DIR ${VK_CANVAS_DIR}/paint)
+set(VCE_CORE_BASE_DIR  ${VK_CANVAS_DIR}/base)
+set(VCE_CORE_INPUT_DIR ${VK_CANVAS_DIR}/input)
+set(VCE_CORE_LAYOUT_DIR ${VK_CANVAS_DIR}/layout)
+set(VCE_CORE_DRAW_DIR  ${VK_CANVAS_DIR}/draw)
+set(VCE_CORE_TEXT_DIR  ${VK_CANVAS_DIR}/text)
+set(VCE_CORE_GPU_DIR   ${VK_CANVAS_DIR}/gpu)
 set(VCE_CORE_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tests/core)
-set(VCE_CORE_SRC_DIR   ${VK_CANVAS_DIR}/core)
+set(VCE_CORE_SRC_DIR   ${VK_CANVAS_DIR})
 
 if(NOT ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(VCE_CORE_INCLUDE_DIRS
@@ -375,10 +375,6 @@ if(VCE_DEV_BUILD_SHADERS)
     endforeach()
 endif()
 
-if(VCE_DEV_BUILD_PLATFORM)
-    add_subdirectory(${VK_CANVAS_DIR}/platform/linux linux)
-endif()
-
 # app_shell: the Host/AppView seam and its platform host. The portable target
 # links no engine target; app_shell_wayland compiles against platform/linux and
 # needs the same Wayland development package as the backend above. The five
@@ -389,8 +385,14 @@ if(VCE_DEV_BUILD_APP_SHELL)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/AppShellTests.cmake)
 endif()
 
+# The Linux/Wayland glue (a WORKING COPY of the backend and of the app_shell Host: it is not part of src_VkCanvasLbLaw;
+# recipe in doc_VkCanvasLbLaw/recipes/RECIPE_LINUX_WAYLAND.tex). It needs the engine and app_shell targets above.
+if(VCE_DEV_BUILD_PLATFORM)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/glue/linux linux)
+endif()
+
 if(VCE_DEV_BUILD_CAPTURE)
-    add_subdirectory(${VK_CANVAS_DIR}/core/capture capture)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/capture capture)
     # Capture needs no window system: render one scenario, find the PNG. Skips
     # (exit 77) without a headless surface or the built shaders.
     if(BUILD_TESTING AND CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -432,8 +434,12 @@ if(TARGET vk_canvas_ui AND NOT ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     vce_add_ui_test(ui_state_test)
     vce_add_ui_test(theme_test)
     vce_add_ui_test(context_widgets_test)
-    # The demo target is only built by CTest or on explicit request.
-    if(TARGET vk_canvas_ui_demo)
+    # The settings-screen demo (examples/ui/demo) is a consumer of the toolkit, built for this test.
+    if(TARGET vk_canvas_ui)
+        add_library(vk_canvas_ui_demo STATIC examples/ui/demo/settings_screen.cc)
+        target_include_directories(vk_canvas_ui_demo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/examples/ui)
+        target_link_libraries(vk_canvas_ui_demo PUBLIC vk_canvas_ui)
+        vce_canvas_module_settings(vk_canvas_ui_demo)
         vce_add_ui_test(context_demo_test)
         target_link_libraries(context_demo_test PRIVATE vk_canvas_ui_demo)
     endif()
@@ -457,9 +463,13 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/tools/bench bench)
 # header depends on another header it does not include, this fails to compile.
 # Building the `check_headers` target is the check; no test executable is
 # needed. capture/ is a consumer tool, not part of the engine's public surface.
-file(GLOB_RECURSE _core_headers ${VK_CANVAS_DIR}/core/*.hh)
+set(_core_headers)
+foreach(_m base color draw geom gpu input layout paint text)
+    file(GLOB_RECURSE _mh ${VK_CANVAS_DIR}/${_m}/*.hh)
+    list(APPEND _core_headers ${_mh})
+endforeach()
 file(GLOB_RECURSE _ui_headers ${VK_CANVAS_DIR}/ui/*.hh)
-set(_engine_headers ${_core_headers} ${_ui_headers})
+set(_engine_headers ${_core_headers} ${_ui_headers} ${CMAKE_CURRENT_SOURCE_DIR}/examples/ui/demo/settings_screen.hh)
 if(NOT VCE_WITH_TEXT)
     # text/ and ui/ include font-engine headers; shapes-only has neither.
     list(FILTER _engine_headers EXCLUDE REGEX "/(text|ui)/")
@@ -496,7 +506,7 @@ if(VCE_DEV_BUILD_APP_SHELL)
     # target), which is exactly what its headers need here.
     target_link_libraries(vce_core_header_check PRIVATE app_shell)
 endif()
-target_include_directories(vce_core_header_check PRIVATE ${VK_CANVAS_DIR}/ui/demo)
+target_include_directories(vce_core_header_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/examples/ui/demo)
 add_custom_target(check_headers DEPENDS vce_core_header_check)
 
 # Optional libFuzzer harnesses (clang only). They are never part of CTest;

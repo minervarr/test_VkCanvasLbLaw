@@ -9,17 +9,17 @@
 if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT ANDROID)
     set(_as_tests ${CMAKE_CURRENT_LIST_DIR}/../tests/app_shell)
     add_executable(ui_metrics_test ${_as_tests}/ui_metrics_test.cc ${APP_SHELL_DIR}/ui_metrics.cc
-        ${VK_CANVAS_DIR}/core/layout/type_scale.cc)
+        ${VK_CANVAS_DIR}/layout/type_scale.cc)
     target_include_directories(ui_metrics_test PRIVATE
         ${APP_SHELL_DIR}
-        ${VK_CANVAS_DIR}/core/base
-        ${VK_CANVAS_DIR}/core/color
-        ${VK_CANVAS_DIR}/core/geom
-        ${VK_CANVAS_DIR}/core/paint
-        ${VK_CANVAS_DIR}/core/input
-        ${VK_CANVAS_DIR}/core/layout
-        ${VK_CANVAS_DIR}/core/draw
-        ${VK_CANVAS_DIR}/core/gpu)
+        ${VK_CANVAS_DIR}/base
+        ${VK_CANVAS_DIR}/color
+        ${VK_CANVAS_DIR}/geom
+        ${VK_CANVAS_DIR}/paint
+        ${VK_CANVAS_DIR}/input
+        ${VK_CANVAS_DIR}/layout
+        ${VK_CANVAS_DIR}/draw
+        ${VK_CANVAS_DIR}/gpu)
 
     add_executable(ui_orientation_test ${_as_tests}/ui_orientation_test.cc ${APP_SHELL_DIR}/ui_orientation.cc)
     target_include_directories(ui_orientation_test PRIVATE ${APP_SHELL_DIR})

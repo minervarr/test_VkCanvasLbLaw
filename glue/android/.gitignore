@@ -1,0 +1,11 @@
+# Gradle / NDK build output and generated assets: never versioned
+.gradle/
+build/
+.cxx/
+app/build/
+app/.cxx/
+local.properties
+*.apk
+*.aab
+.idea/
+*.iml
