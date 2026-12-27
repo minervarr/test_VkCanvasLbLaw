@@ -2,7 +2,7 @@
 # "Measured improvements"). Not a test: not registered with CTest, because a
 # timing has no pass/fail on a shared machine. Build it in a Release tree:
 #
-#   cmake -S test_VkCanvasLbLaw -B /tmp/x -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/x --target canvas_bench
+#   cmake -S test_VulkanCanvas -B /tmp/x -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/x --target canvas_bench
 #   /tmp/x/bench/canvas_bench [--iters N] [--res WxH] [--no-map] [--assets DIR]
 #
 # Needs the font engine (text) and the compiled shaders; exits 77 without them.

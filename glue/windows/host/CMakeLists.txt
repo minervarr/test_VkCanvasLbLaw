@@ -1,8 +1,8 @@
 # app_shell Host for Win32 (was app_shell/os/win32_host.cc, target app_shell_win32).
 # Add after the engine and app_shell:  add_subdirectory(<glue>/windows/host app_shell_win32)
 if(NOT VK_CANVAS_DIR)
-    set(VK_CANVAS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../src_VkCanvasLbLaw CACHE PATH
-        "src_VkCanvasLbLaw source root")
+    set(VK_CANVAS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../src_VulkanCanvas CACHE PATH
+        "src_VulkanCanvas source root")
 endif()
 add_library(app_shell_win32 STATIC win32_host.cc)
 target_link_libraries(app_shell_win32 PUBLIC app_shell)

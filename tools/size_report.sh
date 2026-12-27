@@ -16,7 +16,7 @@
 set -euo pipefail
 
 VK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export VK_CANVAS_DIR="${VK_CANVAS_DIR:-$VK_DIR/../src_VkCanvasLbLaw}"
+export VK_CANVAS_DIR="${VK_CANVAS_DIR:-$VK_DIR/../src_VulkanCanvas}"
 SIZE_DIR="${VK_SIZE_DIR:-${TMPDIR:-/tmp}/opencode/vk-size}"
 NOGC_DIR="${VK_SIZE_NOGC_DIR:-${TMPDIR:-/tmp}/opencode/vk-size-nogc}"
 BUDGET_FILE="$VK_DIR/tools/size_budgets.txt"

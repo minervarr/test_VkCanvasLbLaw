@@ -12,8 +12,8 @@ mistakes that erode auditability fastest:
   * a core file including a platform SDK or an unported prototype;
   * a .cc file under core/ that no module target compiles, or a stale entry.
 
-Split layout: this script lives in test_VkCanvasLbLaw/tools; the engine is the sibling
-src_VkCanvasLbLaw (argument 1, else $VK_CANVAS_DIR, else ../src_VkCanvasLbLaw). The test sources
+Split layout: this script lives in test_VulkanCanvas/tools; the engine is the sibling
+src_VulkanCanvas (argument 1, else $VK_CANVAS_DIR, else ../src_VulkanCanvas). The test sources
 (tests/core, tests/ui, tests/app_shell, tools/*) belong to the same layers as before.
 Exit status is non-zero on the first failing category, with every finding
 printed.
@@ -26,9 +26,9 @@ import re
 import sys
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parents[1]          # test_VkCanvasLbLaw
+TESTS = Path(__file__).resolve().parents[1]          # test_VulkanCanvas
 ROOT = Path((sys.argv[1] if len(sys.argv) > 1 else None) or os.environ.get("VK_CANVAS_DIR")
-            or TESTS.parent / "src_VkCanvasLbLaw").resolve()   # src_VkCanvasLbLaw
+            or TESTS.parent / "src_VulkanCanvas").resolve()   # src_VulkanCanvas
 # test directory -> layer (they were core/tests, ui/tests, app_shell/tests, app_shell/dev, dev/)
 TEST_LAYER_DIRS = (("tests/core", "core_tests"), ("tests/ui", "ui_tests"),
                    ("tests/app_shell", "app_shell_tests"),

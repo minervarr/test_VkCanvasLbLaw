@@ -12,8 +12,8 @@ if(NOT ANDROID)
     return()
 endif()
 if(NOT VK_CANVAS_DIR)
-    set(VK_CANVAS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../src_VkCanvasLbLaw CACHE PATH
-        "src_VkCanvasLbLaw source root")
+    set(VK_CANVAS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../src_VulkanCanvas CACHE PATH
+        "src_VulkanCanvas source root")
 endif()
 if(NOT APP_SHELL_NATIVE_APP_GLUE_DIR)
     message(FATAL_ERROR

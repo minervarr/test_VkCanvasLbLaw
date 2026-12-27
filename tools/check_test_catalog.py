@@ -3,10 +3,10 @@
 """Keep the test catalogue of the manual in step with the registered tests.
 
 Usage: python3 -I tools/check_test_catalog.py [catalogue.tex]
-(default catalogue: the sibling doc_VkCanvasLbLaw/manual/chapters/appendix-test-catalogue.tex)
+(default catalogue: the sibling doc_VulkanCanvas/manual/chapters/appendix-test-catalogue.tex)
 
 Collects every ctest test name registered by the CMakeLists.txt files of this
-repository (test_VkCanvasLbLaw) (build directories and third_party are skipped) and compares it with
+repository (test_VulkanCanvas) (build directories and third_party are skipped) and compares it with
 the names the appendix lists. A name counts as listed when it starts a table row
 of the catalogue as \\texttt{name} or \\cd{name}, with the underscores written
 plain or as \\_ . The script fails (exit 1) when a registered test is missing
@@ -31,7 +31,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CATALOGUE = os.path.join(os.path.dirname(ROOT), "doc_VkCanvasLbLaw", "manual", "chapters", "appendix-test-catalogue.tex")
+DEFAULT_CATALOGUE = os.path.join(os.path.dirname(ROOT), "doc_VulkanCanvas", "manual", "chapters", "appendix-test-catalogue.tex")
 SKIP_DIRS = {"third_party", ".git", ".cxx", "node_modules", "__pycache__"}
 
 

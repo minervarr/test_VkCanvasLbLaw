@@ -1,10 +1,10 @@
 # glue/windows: WORKING COPY of the Win32 backend and its sample executable.
-# Not essential code: see doc_VkCanvasLbLaw/recipes/ for the recipe this copy implements.
+# Not essential code: see doc_VulkanCanvas/recipes/ for the recipe this copy implements.
 cmake_minimum_required(VERSION 3.22.1)
 project(vk_canvas_windows CXX C)
 
-# src_VkCanvasLbLaw: the essential engine (sibling repository). Override with -DVK_CANVAS_DIR=<path>.
-set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src_VkCanvasLbLaw CACHE PATH "src_VkCanvasLbLaw source root")
+# src_VulkanCanvas: the essential engine (sibling repository). Override with -DVK_CANVAS_DIR=<path>.
+set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src_VulkanCanvas CACHE PATH "src_VulkanCanvas source root")
 get_filename_component(REPO_ROOT "${VK_CANVAS_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
 
 add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/vk_canvas)
@@ -57,10 +57,10 @@ target_link_libraries(vk_canvas
 
 # Pure-logic unit tests: plain assert()-based exes, no window/GPU needed — build
 # here, then run each .exe from the build folder. They live in the sibling
-# repository test_VkCanvasLbLaw (tests/core); they are built only when it is found
+# repository test_VulkanCanvas (tests/core); they are built only when it is found
 # (override with -DVCE_TEST_DIR=<checkout>). They link vk_canvas_engine only for
 # its include dirs + the tested objects.
-set(VCE_TEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. CACHE PATH "test_VkCanvasLbLaw checkout (optional)")
+set(VCE_TEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../.. CACHE PATH "test_VulkanCanvas checkout (optional)")
 foreach(test_name layout_test animated_float_test frame_input_test output_target_test)
     if(EXISTS ${VCE_TEST_DIR}/tests/core/${test_name}.cc)
         add_executable(${test_name} ${VCE_TEST_DIR}/tests/core/${test_name}.cc)

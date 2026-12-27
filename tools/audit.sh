@@ -14,9 +14,9 @@
 #   VK_AUDIT_SIZE=0           skip the Release per-feature size report
 set -euo pipefail
 
-# VK_DIR is this repository (test_VkCanvasLbLaw); the engine is the sibling src_VkCanvasLbLaw.
+# VK_DIR is this repository (test_VulkanCanvas); the engine is the sibling src_VulkanCanvas.
 VK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export VK_CANVAS_DIR="${VK_CANVAS_DIR:-$VK_DIR/../src_VkCanvasLbLaw}"
+export VK_CANVAS_DIR="${VK_CANVAS_DIR:-$VK_DIR/../src_VulkanCanvas}"
 
 VK_BUILD_DIR="${VK_BUILD_DIR:-${TMPDIR:-/tmp}/opencode/vk-dev}"
 VK_VALIDATION_DIR="${VK_VALIDATION_DIR:-${VK_BUILD_DIR}-validation}"

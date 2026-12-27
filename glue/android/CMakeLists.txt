@@ -1,10 +1,10 @@
 # glue/android: WORKING COPY of the Android sample app (Gradle project + NativeActivity glue).
-# Not essential code: see doc_VkCanvasLbLaw/recipes/ for the recipe this copy implements.
+# Not essential code: see doc_VulkanCanvas/recipes/ for the recipe this copy implements.
 cmake_minimum_required(VERSION 3.22.1)
 project(vk_canvas_android)
 
-# src_VkCanvasLbLaw: the essential engine (sibling repository). Override with -DVK_CANVAS_DIR=<path>.
-set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src_VkCanvasLbLaw CACHE PATH "src_VkCanvasLbLaw source root")
+# src_VulkanCanvas: the essential engine (sibling repository). Override with -DVK_CANVAS_DIR=<path>.
+set(VK_CANVAS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../src_VulkanCanvas CACHE PATH "src_VulkanCanvas source root")
 get_filename_component(REPO_ROOT "${VK_CANVAS_DIR}" ABSOLUTE BASE_DIR "${CMAKE_BINARY_DIR}")
 
 add_subdirectory(${REPO_ROOT} ${CMAKE_BINARY_DIR}/vk_canvas)
