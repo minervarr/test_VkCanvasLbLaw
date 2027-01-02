@@ -34,12 +34,14 @@ constexpr int kDefaultW = 1200;
 constexpr int kDefaultH = 700;
 }
 
-class LinuxHost : public Host, public InputSink {
+class LinuxHost : public Host, public InputSink, public TextInputObserver {
 public:
     // The Wayland connection (and its output/monitor list) is established
     // here, not in init(), so primaryMonitor() can be answered before any
     // window exists — the same way Windows' MonitorFromPoint can.
-    LinuxHost() : display_(std::make_unique<WaylandDisplay>()) {}
+    LinuxHost() : display_(std::make_unique<WaylandDisplay>()) {
+        display_->set_text_input_observer(this);
+    }
 
     ~LinuxHost() override {
         if (seekTimerFd_ >= 0) ::close(seekTimerFd_);
@@ -260,6 +262,113 @@ public:
         return display_->get_clipboard_text();
     }
 
+    // ── Desktop text input (zwp_text_input_v3: Fcitx5/IBus) ───────────────
+    //
+    // The application reports its focused field every frame. We maintain the
+    // pre-edit separately from the committed base text (the protocol's
+    // surrounding text excludes pre-edit) and report the composed display
+    // through AppView::onTextEditPortable, exactly like Android's EditText.
+    void setTextInputState(const std::string& text, size_t cursorByte,
+                           size_t anchorByte, const LayoutRect& area,
+                           bool password) override {
+        if (!window_) return;
+        if (cursorByte > text.size()) cursorByte = text.size();
+        if (anchorByte > text.size()) anchorByte = text.size();
+        const bool echo = tiDesired_ &&
+                          text == tiDisplayText_ && cursorByte == tiDisplayCursor_ &&
+                          anchorByte == tiDisplayAnchor_;
+        bool causeOther = false;
+        if (!echo) {
+            // External edit (keyboard typing/paste/programmatic change/caret
+            // move): the application's value becomes the committed base and
+            // any stale composition is dropped.
+            tiBaseText_ = text;
+            tiBaseCursor_ = cursorByte;
+            tiBaseAnchor_ = anchorByte;
+            tiPreedit_.clear();
+            tiPreeditCursor_ = 0;
+            tiDisplayText_ = text;
+            tiDisplayCursor_ = cursorByte;
+            tiDisplayAnchor_ = anchorByte;
+            causeOther = true;
+        }
+        tiDesired_ = true;
+        tiRect_ = area;
+        tiPassword_ = password;
+        syncTextInput(causeOther, false);
+    }
+
+    void clearTextInputState() override {
+        if (!tiDesired_ && !tiSentValid_) return;
+        tiDesired_ = false;
+        tiSentValid_ = false;
+        tiPreedit_.clear();
+        tiPreeditCursor_ = 0;
+        display_->clear_text_input_state();
+    }
+
+    void onTextInputEdit(const TextInputEdit& e) override {
+        if (!owner_ || !window_ || !tiDesired_) return;
+        std::string base = tiBaseText_;
+        size_t cur = std::min(tiBaseCursor_, base.size());
+        if (e.deleteBefore > 0) {
+            size_t del = std::min<size_t>(e.deleteBefore, cur);
+            base.erase(cur - del, del);
+            cur -= del;
+        }
+        if (e.deleteAfter > 0) {
+            size_t del = std::min<size_t>(e.deleteAfter, base.size() - cur);
+            base.erase(cur, del);
+        }
+        if (!e.commit.empty()) {
+            base.insert(cur, e.commit);
+            cur += e.commit.size();
+        }
+        tiBaseText_ = std::move(base);
+        tiBaseCursor_ = cur;
+        tiBaseAnchor_ = cur;
+        tiPreedit_ = e.preedit;
+        if (!tiPreedit_.empty()) {
+            size_t pc = tiPreedit_.size();
+            if (e.preeditCursorEnd >= 0 &&
+                static_cast<size_t>(e.preeditCursorEnd) <= tiPreedit_.size())
+                pc = static_cast<size_t>(e.preeditCursorEnd);
+            tiPreeditCursor_ = pc;
+        } else {
+            tiPreeditCursor_ = 0;
+        }
+
+        std::string disp = tiBaseText_;
+        disp.insert(tiBaseCursor_, tiPreedit_);
+        size_t dispCursor = std::min(tiBaseCursor_ + tiPreeditCursor_, disp.size());
+        bool changed = disp != tiDisplayText_ || dispCursor != tiDisplayCursor_ ||
+                       dispCursor != tiDisplayAnchor_;
+        tiDisplayText_ = disp;
+        tiDisplayCursor_ = dispCursor;
+        tiDisplayAnchor_ = dispCursor;
+        if (changed) {
+            owner_->onTextEditPortable(disp, dispCursor);
+            markFrameWanted();
+        }
+        syncTextInput(/*causeOther=*/false, false);
+    }
+
+    void onTextInputLeave() override {
+        tiSentValid_ = false;
+        if (!tiPreedit_.empty()) {
+            tiPreedit_.clear();
+            tiPreeditCursor_ = 0;
+            tiDisplayText_ = tiBaseText_;
+            tiDisplayCursor_ = tiBaseCursor_;
+            tiDisplayAnchor_ = tiBaseAnchor_;
+            if (owner_) {
+                owner_->onTextEditPortable(tiDisplayText_, tiDisplayCursor_);
+                markFrameWanted();
+            }
+        }
+        if (tiDesired_) syncTextInput(/*causeOther=*/true, true);
+    }
+
     bool openUrl(const std::string& url) override {
         // Validate BEFORE anything reaches exec. This runs with the user's
         // environment, so a string that is not plainly an http(s) URL must
@@ -388,6 +497,55 @@ public:
     }
 
 private:
+    static bool rectEqual(const LayoutRect& a, const LayoutRect& b) {
+        return a.left == b.left && a.top == b.top &&
+               a.right == b.right && a.bottom == b.bottom;
+    }
+
+    void syncTextInput(bool causeOther, bool force) {
+        if (!tiDesired_ || !window_) return;
+        const bool changed = force || !tiSentValid_ ||
+                             tiSentText_ != tiBaseText_ ||
+                             tiSentCursor_ != tiBaseCursor_ ||
+                             tiSentAnchor_ != tiBaseAnchor_ ||
+                             !rectEqual(tiSentRect_, tiRect_) ||
+                             tiSentPassword_ != tiPassword_;
+        if (!changed) return;
+        int scale = window_->buffer_scale();
+        if (scale < 1) scale = 1;
+        const int x = tiRect_.left / scale;
+        const int y = tiRect_.top / scale;
+        const int w = std::max(0, (tiRect_.right - tiRect_.left) / scale);
+        const int h = std::max(0, (tiRect_.bottom - tiRect_.top) / scale);
+        display_->set_text_input_state(window_->surface(), tiBaseText_,
+                                       tiBaseCursor_, tiBaseAnchor_,
+                                       x, y, w, h, causeOther, tiPassword_);
+        tiSentValid_ = true;
+        tiSentText_ = tiBaseText_;
+        tiSentCursor_ = tiBaseCursor_;
+        tiSentAnchor_ = tiBaseAnchor_;
+        tiSentRect_ = tiRect_;
+        tiSentPassword_ = tiPassword_;
+    }
+
+    bool tiDesired_ = false;
+    bool tiSentValid_ = false;
+    bool tiPassword_ = false;
+    bool tiSentPassword_ = false;
+    std::string tiBaseText_;
+    size_t tiBaseCursor_ = 0;
+    size_t tiBaseAnchor_ = 0;
+    std::string tiPreedit_;
+    size_t tiPreeditCursor_ = 0;
+    std::string tiDisplayText_;
+    size_t tiDisplayCursor_ = 0;
+    size_t tiDisplayAnchor_ = 0;
+    std::string tiSentText_;
+    size_t tiSentCursor_ = 0;
+    size_t tiSentAnchor_ = 0;
+    LayoutRect tiRect_{};
+    LayoutRect tiSentRect_{};
+
     wl_output* find_output(const std::string& name) {
         if (name.empty() || !display_) return nullptr;
         for (const WaylandOutput& output : display_->outputs()) {

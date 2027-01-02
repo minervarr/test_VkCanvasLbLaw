@@ -3,6 +3,7 @@
 #include "keys.hh"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
+#include "text-input-unstable-v3-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 
 #include <linux/input-event-codes.h>
@@ -324,6 +325,35 @@ struct WaylandListeners {
     static void data_device_motion(void*, wl_data_device*, uint32_t,
                                    wl_fixed_t, wl_fixed_t) {}
     static void data_device_drop(void*, wl_data_device*) {}
+
+    // zwp_text_input_v3 (Fcitx5/IBus/compositor input methods)
+    static void text_input_enter(void* data, zwp_text_input_v3*, wl_surface* s) {
+        static_cast<WaylandDisplay*>(data)->text_input_enter(s);
+    }
+    static void text_input_leave(void* data, zwp_text_input_v3*, wl_surface* s) {
+        static_cast<WaylandDisplay*>(data)->text_input_leave(s);
+    }
+    static void text_input_preedit(void* data, zwp_text_input_v3*, const char* text,
+                                   int32_t begin, int32_t end) {
+        static_cast<WaylandDisplay*>(data)->text_input_preedit(text, begin, end);
+    }
+    static void text_input_commit(void* data, zwp_text_input_v3*, const char* text) {
+        static_cast<WaylandDisplay*>(data)->text_input_commit(text);
+    }
+    static void text_input_delete(void* data, zwp_text_input_v3*, uint32_t before,
+                                  uint32_t after) {
+        static_cast<WaylandDisplay*>(data)->text_input_delete(before, after);
+    }
+    static void text_input_done(void* data, zwp_text_input_v3*, uint32_t serial) {
+        static_cast<WaylandDisplay*>(data)->text_input_done(serial);
+    }
+    static void text_input_action(void* data, zwp_text_input_v3*, uint32_t action,
+                                  uint32_t serial) {
+        static_cast<WaylandDisplay*>(data)->text_input_action(action, serial);
+    }
+    static void text_input_language(void* data, zwp_text_input_v3*, const char* language) {
+        static_cast<WaylandDisplay*>(data)->text_input_language(language);
+    }
 };
 
 namespace {
@@ -396,6 +426,17 @@ const wl_registry_listener kRegistryListener = {
     WaylandListeners::registry_global_remove,
 };
 
+const zwp_text_input_v3_listener kTextInputListener = {
+    WaylandListeners::text_input_enter,
+    WaylandListeners::text_input_leave,
+    WaylandListeners::text_input_preedit,
+    WaylandListeners::text_input_commit,
+    WaylandListeners::text_input_delete,
+    WaylandListeners::text_input_done,
+    WaylandListeners::text_input_action,
+    WaylandListeners::text_input_language,
+};
+
 template <typename T>
 T* bind(wl_registry* reg, uint32_t name, const wl_interface* iface,
         uint32_t version) {
@@ -430,6 +471,12 @@ void WaylandDisplay::on_global(void* data, wl_registry* reg, uint32_t name,
     } else if (std::strcmp(iface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name) == 0) {
         d->shortcuts_manager_ = bind<zwp_keyboard_shortcuts_inhibit_manager_v1>(
             reg, name, &zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
+    } else if (std::strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0) {
+        // Bind version 2 when available (action/language events); version 1
+        // already carries everything needed for composing and commit.
+        d->text_input_manager_ = bind<zwp_text_input_manager_v3>(
+            reg, name, &zwp_text_input_manager_v3_interface, min_u32(version, 2));
+        d->ensure_text_input();
     } else if (std::strcmp(iface, wl_shm_interface.name) == 0) {
         g_cursor.shm = bind<wl_shm>(reg, name, &wl_shm_interface, 1);
     } else if (std::strcmp(iface, wl_output_interface.name) == 0) {
@@ -463,6 +510,7 @@ void WaylandDisplay::bind_seat(uint32_t name, uint32_t version)
                           min_u32(version, 5));
     wl_seat_add_listener(seat_, &kSeatListener, this);
     ensure_data_device();
+    ensure_text_input();
 }
 
 void WaylandDisplay::update_seat_devices(uint32_t capabilities)
@@ -528,6 +576,8 @@ WaylandDisplay::~WaylandDisplay()
         wl_data_offer_destroy(pending_offer_);
     if (data_device_)          wl_data_device_destroy(data_device_);
     if (data_device_manager_)  wl_data_device_manager_destroy(data_device_manager_);
+    if (text_input_)           zwp_text_input_v3_destroy(text_input_);
+    if (text_input_manager_)   zwp_text_input_manager_v3_destroy(text_input_manager_);
     // Inhibitors before their manager — each is a child object of it.
     for (auto& [surface, inh] : idle_inhibitors_) zwp_idle_inhibitor_v1_destroy(inh);
     idle_inhibitors_.clear();
@@ -656,6 +706,148 @@ void WaylandDisplay::ensure_data_device()
     data_device_ = wl_data_device_manager_get_data_device(data_device_manager_, seat_);
     wl_data_device_add_listener(data_device_, &kDataDeviceListener, this);
 }
+
+// ── text-input-v3 ───────────────────────────────────────────────────────────
+
+void WaylandDisplay::ensure_text_input()
+{
+    if (text_input_ || !text_input_manager_ || !seat_) return;
+    text_input_ = zwp_text_input_manager_v3_get_text_input(text_input_manager_, seat_);
+    if (text_input_)
+        zwp_text_input_v3_add_listener(text_input_, &kTextInputListener, this);
+}
+
+void WaylandDisplay::reset_text_input_pending()
+{
+    ti_pending_preedit_.clear();
+    ti_pending_preedit_begin_ = -1;
+    ti_pending_preedit_end_   = -1;
+    ti_pending_commit_.clear();
+    ti_pending_delete_before_ = 0;
+    ti_pending_delete_after_  = 0;
+    ti_pending_has_preedit_   = false;
+    ti_pending_has_commit_    = false;
+    ti_pending_has_delete_    = false;
+}
+
+void WaylandDisplay::send_text_input_state(bool causeOther)
+{
+    if (!text_input_) return;
+    zwp_text_input_v3_set_surrounding_text(text_input_, ti_text_.c_str(),
+                                           ti_cursor_, ti_anchor_);
+    // 0 = input_method, 1 = other (protocol enum change_cause)
+    zwp_text_input_v3_set_text_change_cause(text_input_, causeOther ? 1u : 0u);
+    uint32_t hint = ti_password_ ? ZWP_TEXT_INPUT_V3_CONTENT_HINT_SENSITIVE_DATA : 0u;
+    uint32_t purpose = ti_password_ ? ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_PASSWORD
+                                    : ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL;
+    zwp_text_input_v3_set_content_type(text_input_, hint, purpose);
+    zwp_text_input_v3_set_cursor_rectangle(text_input_, ti_rect_x_, ti_rect_y_,
+                                           ti_rect_w_, ti_rect_h_);
+    zwp_text_input_v3_commit(text_input_);
+    ++ti_commits_sent_;
+}
+
+void WaylandDisplay::set_text_input_state(wl_surface* surface, const std::string& text,
+                                          size_t cursorByte, size_t anchorByte,
+                                          int x, int y, int w, int h,
+                                          bool causeOther, bool password)
+{
+    if (!text_input_ || !surface) return;
+    if (cursorByte > text.size()) cursorByte = text.size();
+    if (anchorByte > text.size()) anchorByte = text.size();
+    ti_desired_surface_ = surface;
+    ti_want_enabled_    = true;
+    ti_have_state_      = true;
+    ti_text_            = text;
+    ti_cursor_          = static_cast<int>(cursorByte);
+    ti_anchor_          = static_cast<int>(anchorByte);
+    ti_rect_x_ = x; ti_rect_y_ = y; ti_rect_w_ = w; ti_rect_h_ = h;
+    ti_cause_other_ = causeOther;
+    ti_password_    = password;
+    if (ti_focus_surface_ != surface) return;   // enable on enter
+    if (!ti_enabled_) {
+        zwp_text_input_v3_enable(text_input_);
+        ti_enabled_ = true;
+    }
+    send_text_input_state(causeOther);
+    if (display_) wl_display_flush(display_);
+}
+
+void WaylandDisplay::clear_text_input_state()
+{
+    ti_want_enabled_ = false;
+    ti_desired_surface_ = nullptr;
+    ti_have_state_ = false;
+    reset_text_input_pending();
+    if (text_input_ && ti_enabled_) {
+        zwp_text_input_v3_disable(text_input_);
+        zwp_text_input_v3_commit(text_input_);
+        ++ti_commits_sent_;
+        ti_enabled_ = false;
+        if (display_) wl_display_flush(display_);
+    }
+}
+
+void WaylandDisplay::text_input_enter(wl_surface* s)
+{
+    ti_focus_surface_ = s;
+    if (!text_input_ || !ti_want_enabled_ || ti_desired_surface_ != s) return;
+    zwp_text_input_v3_enable(text_input_);
+    ti_enabled_ = true;
+    send_text_input_state(ti_cause_other_);
+    if (display_) wl_display_flush(display_);
+}
+
+void WaylandDisplay::text_input_leave(wl_surface* s)
+{
+    if (ti_focus_surface_ == s) ti_focus_surface_ = nullptr;
+    ti_enabled_ = false;
+    reset_text_input_pending();
+    if (text_input_observer_) text_input_observer_->onTextInputLeave();
+}
+
+void WaylandDisplay::text_input_preedit(const char* text, int begin, int end)
+{
+    ti_pending_has_preedit_ = true;
+    ti_pending_preedit_ = text ? text : "";
+    ti_pending_preedit_begin_ = begin;
+    ti_pending_preedit_end_   = end;
+}
+
+void WaylandDisplay::text_input_commit(const char* text)
+{
+    ti_pending_has_commit_ = true;
+    ti_pending_commit_ = text ? text : "";
+}
+
+void WaylandDisplay::text_input_delete(uint32_t before, uint32_t after)
+{
+    ti_pending_has_delete_ = true;
+    ti_pending_delete_before_ = before;
+    ti_pending_delete_after_  = after;
+}
+
+void WaylandDisplay::text_input_done(uint32_t serial)
+{
+    (void)serial;
+    const bool any = ti_pending_has_preedit_ || ti_pending_has_commit_ ||
+                     ti_pending_has_delete_;
+    TextInputEdit edit;
+    if (any) {
+        edit.preedit = ti_pending_has_preedit_ ? ti_pending_preedit_ : std::string();
+        edit.preeditCursorBegin = ti_pending_preedit_begin_;
+        edit.preeditCursorEnd   = ti_pending_preedit_end_;
+        edit.commit = ti_pending_has_commit_ ? ti_pending_commit_ : std::string();
+        edit.deleteBefore = ti_pending_delete_before_;
+        edit.deleteAfter  = ti_pending_delete_after_;
+    }
+    reset_text_input_pending();
+    if (any && text_input_observer_)
+        text_input_observer_->onTextInputEdit(edit);
+}
+
+void WaylandDisplay::text_input_action(uint32_t, uint32_t) {}
+void WaylandDisplay::text_input_language(const char*) {}
 
 void WaylandDisplay::set_clipboard_text(const std::string& utf8)
 {

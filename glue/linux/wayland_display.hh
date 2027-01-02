@@ -25,6 +25,27 @@
 
 struct xdg_wm_base;   // generated xdg-shell-client-protocol.h (linked in .cc)
 
+// One double-buffered update from zwp_text_input_v3 (delivered on `done`).
+// `preedit` is the complete current pre-edit string (empty = no pre-edit);
+// `commit` is text to insert at the caret after any surrounding deletion.
+struct TextInputEdit {
+    std::string preedit;
+    int preeditCursorBegin = -1;   // -1 = hidden, otherwise byte offset
+    int preeditCursorEnd   = -1;
+    std::string commit;
+    uint32_t deleteBefore = 0;     // bytes before caret, excluding selection
+    uint32_t deleteAfter  = 0;     // bytes after caret
+};
+
+// Receives text-input-v3 events from WaylandDisplay. The Host implements this
+// to apply IME edits to its tracked field state and report them up to the app.
+class TextInputObserver {
+public:
+    virtual ~TextInputObserver() = default;
+    virtual void onTextInputEdit(const TextInputEdit&) {}
+    virtual void onTextInputLeave() {}
+};
+
 struct WaylandOutput {
     wl_output*  output = nullptr;
     uint32_t    name_id = 0;       // registry name, for hotplug removal
@@ -121,6 +142,25 @@ public:
     // every desktop toolkit uses for paste (it's a short, user-triggered op).
     std::string get_clipboard_text();
 
+    // ── Text input (zwp_text_input_v3: Fcitx5, IBus, compositor IMEs) ──────
+    //
+    // These keep the compositor's text-input state in sync with the focused
+    // field. `surface` must be the toplevel whose wl_surface receives input;
+    // the object becomes enabled when that surface has text-input focus and
+    // disabled again by clear_text_input_state(). Coordinates are surface-
+    // local logical pixels. `causeOther` marks a change not caused by the IME
+    // itself (typing, paste, programmatic edit), which lets the IME reset its
+    // pending composition.
+    void set_text_input_observer(TextInputObserver* observer) {
+        text_input_observer_ = observer;
+    }
+    bool text_input_available() const { return text_input_ != nullptr; }
+    void set_text_input_state(wl_surface* surface, const std::string& text,
+                              size_t cursorByte, size_t anchorByte,
+                              int x, int y, int w, int h,
+                              bool causeOther, bool password);
+    void clear_text_input_state();
+
     FrameWaker& waker() { return waker_; }
 
     // Pump: sleep up to timeout_ms for display events / waker / key repeat,
@@ -141,6 +181,18 @@ private:
 
     void bind_seat(uint32_t name, uint32_t version);
     void update_seat_devices(uint32_t capabilities);
+
+    void ensure_text_input();
+    void send_text_input_state(bool causeOther);
+    void reset_text_input_pending();
+    void text_input_enter(wl_surface* s);
+    void text_input_leave(wl_surface* s);
+    void text_input_preedit(const char* text, int begin, int end);
+    void text_input_commit(const char* text);
+    void text_input_delete(uint32_t before, uint32_t after);
+    void text_input_done(uint32_t serial);
+    void text_input_action(uint32_t action, uint32_t serial);
+    void text_input_language(const char* language);
 
     InputSink* sink_for(wl_surface* surface) const;
 
@@ -222,6 +274,33 @@ private:
     struct xkb_context* xkb_context_ = nullptr;
     struct xkb_keymap*  xkb_keymap_  = nullptr;
     struct xkb_state*   xkb_state_   = nullptr;
+
+    // zwp_text_input_v3 (opaque; generated types only in the .cc)
+    struct zwp_text_input_manager_v3* text_input_manager_ = nullptr;
+    struct zwp_text_input_v3* text_input_ = nullptr;
+    TextInputObserver* text_input_observer_ = nullptr;
+    wl_surface* ti_desired_surface_ = nullptr;
+    wl_surface* ti_focus_surface_   = nullptr;
+    bool        ti_want_enabled_    = false;
+    bool        ti_enabled_         = false;
+    bool        ti_have_state_      = false;
+    bool        ti_cause_other_     = true;
+    bool        ti_password_        = false;
+    std::string ti_text_;
+    int         ti_cursor_ = 0, ti_anchor_ = 0;
+    int         ti_rect_x_ = 0, ti_rect_y_ = 0, ti_rect_w_ = 0, ti_rect_h_ = 0;
+    uint32_t    ti_commits_sent_ = 0;
+
+    // Double-buffered event fields collected until done().
+    std::string ti_pending_preedit_;
+    int         ti_pending_preedit_begin_ = -1;
+    int         ti_pending_preedit_end_   = -1;
+    std::string ti_pending_commit_;
+    uint32_t    ti_pending_delete_before_ = 0;
+    uint32_t    ti_pending_delete_after_  = 0;
+    bool        ti_pending_has_preedit_   = false;
+    bool        ti_pending_has_commit_    = false;
+    bool        ti_pending_has_delete_    = false;
 
     // client-side key repeat
     int      repeat_timer_fd_ = -1;

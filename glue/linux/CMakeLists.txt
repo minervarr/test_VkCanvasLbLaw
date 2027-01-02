@@ -71,6 +71,8 @@ vce_wayland_protocol(idle-inhibit-unstable-v1
     ${VCE_WAYLAND_PROTOCOLS}/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml)
 vce_wayland_protocol(keyboard-shortcuts-inhibit-unstable-v1
     ${VCE_WAYLAND_PROTOCOLS}/unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml)
+vce_wayland_protocol(text-input-unstable-v3
+    ${VCE_WAYLAND_PROTOCOLS}/unstable/text-input/text-input-unstable-v3.xml)
 
 add_library(vk_canvas_wayland STATIC
     wayland_platform.cc
@@ -80,11 +82,13 @@ add_library(vk_canvas_wayland STATIC
     ${_gen_dir}/xdg-shell-protocol.c
     ${_gen_dir}/idle-inhibit-unstable-v1-protocol.c
     ${_gen_dir}/keyboard-shortcuts-inhibit-unstable-v1-protocol.c
+    ${_gen_dir}/text-input-unstable-v3-protocol.c
 )
 target_sources(vk_canvas_wayland PRIVATE
     ${_gen_dir}/xdg-shell-client-protocol.h
     ${_gen_dir}/idle-inhibit-unstable-v1-client-protocol.h
-    ${_gen_dir}/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h)
+    ${_gen_dir}/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h
+    ${_gen_dir}/text-input-unstable-v3-client-protocol.h)
 
 target_include_directories(vk_canvas_wayland
     PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR} ${VCE_WAYLAND_INCLUDE_DIR}
